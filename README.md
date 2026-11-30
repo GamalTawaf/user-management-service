@@ -67,6 +67,7 @@ docker compose up -d
 
 ## 5. Next steps (portfolio)
 
-- [ ] Point `JWT_SECRET` at a long random value (see `.env.example`)
-- [ ] Point orchestrators at `/v1/ready` (DB + Redis when configured)
-- [ ] Review rate-limit XFF trust before putting this behind a reverse proxy
+- [x] `/v1/ready` probes DB (+ Redis when configured)
+- [x] JWT secret length guard at startup (see `.env.example` / `ALLOW_INSECURE_DEFAULTS`)
+- [ ] Use a unique long `JWT_SECRET` outside local demos
+- [ ] Enable `TRUST_X_FORWARDED_FOR` only behind a proxy that overwrites XFF
