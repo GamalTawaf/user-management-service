@@ -124,6 +124,9 @@ def test_client_ip_from_forwarded_and_fallback():
     assert client_ip(scope_xff, trust_x_forwarded_for=True) == "10.0.0.1"
     blank_xff = {"headers": [(b"x-forwarded-for", b"  ,")], "client": ("1.1.1.1", 9)}
     assert client_ip(blank_xff, trust_x_forwarded_for=True) == "unknown"
+    # Trust enabled but header absent → peer.
+    no_xff = {"headers": [], "client": ("2.2.2.2", 9)}
+    assert client_ip(no_xff, trust_x_forwarded_for=True) == "2.2.2.2"
     assert client_ip({"headers": [], "client": ("127.0.0.1", 9)}) == "127.0.0.1"
     assert client_ip({"headers": []}) == "unknown"
 
