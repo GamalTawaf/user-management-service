@@ -14,14 +14,15 @@ from app.rate_limit.bucket import BucketResult, MemoryTokenBucket, RedisTokenBuc
 _EXEMPT_PATHS = frozenset({"/v1/health", "/v1/ready", "/openapi.json", "/docs", "/redoc"})
 
 
-def client_ip(scope: Scope) -> str:
-    headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
-    forwarded = headers.get("x-forwarded-for")
-    if forwarded:
-        first_hop = forwarded.split(",")[0].strip()
-        if first_hop:
-            return first_hop
-        return "unknown"
+def client_ip(scope: Scope, *, trust_x_forwarded_for: bool = False) -> str:
+    if trust_x_forwarded_for:
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        forwarded = headers.get("x-forwarded-for")
+        if forwarded:
+            first_hop = forwarded.split(",")[0].strip()
+            if first_hop:
+                return first_hop
+            return "unknown"
     client = scope.get("client")
     if client and client[0]:
         return str(client[0])
@@ -49,6 +50,7 @@ class RateLimitMiddleware:
         backend_name: str,
         key_prefix: str = "rl:",
         enabled: bool = True,
+        trust_x_forwarded_for: bool = False,
         exempt_paths: frozenset[str] | None = None,
     ) -> None:
         self.app = app
@@ -56,6 +58,7 @@ class RateLimitMiddleware:
         self._backend = backend_name
         self._prefix = key_prefix
         self._enabled = enabled
+        self._trust_xff = trust_x_forwarded_for
         if exempt_paths is None:
             self._exempt = _EXEMPT_PATHS
         else:
@@ -71,7 +74,8 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        ip = client_ip(scope)
+        trust_xff = self._trust_xff
+        ip = client_ip(scope, trust_x_forwarded_for=trust_xff)
         bucket_key = f"{self._prefix}{ip}"
         with metrics.start_consume_span(key=bucket_key, backend=self._backend) as span:
             result = await asyncio.to_thread(self._store.consume, bucket_key)

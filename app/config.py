@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     rate_limit_capacity: int = 120
     rate_limit_refill_per_second: float = 2.0
     rate_limit_key_prefix: str = "rl:"
+    # Only trust X-Forwarded-For when a reverse proxy overwrites it.
+    trust_x_forwarded_for: bool = False
 
     def validate_security(self) -> None:
         """Refuse short JWT secrets unless explicitly opted into insecure mode."""
