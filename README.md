@@ -69,5 +69,5 @@ docker compose up -d
 
 - [x] `/v1/ready` probes DB (+ Redis when configured)
 - [x] JWT secret length guard at startup (see `.env.example` / `ALLOW_INSECURE_DEFAULTS`)
+- [x] Rate-limit keys ignore XFF unless `TRUST_X_FORWARDED_FOR=true` (proxy-only)
 - [ ] Use a unique long `JWT_SECRET` outside local demos
-- [ ] Enable `TRUST_X_FORWARDED_FOR` only behind a proxy that overwrites XFF

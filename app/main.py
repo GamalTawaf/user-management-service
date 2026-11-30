@@ -70,6 +70,7 @@ app.add_middleware(
     backend_name=_rate_backend,
     key_prefix=settings.rate_limit_key_prefix,
     enabled=settings.rate_limit_enabled,
+    trust_x_forwarded_for=settings.trust_x_forwarded_for,
 )
 app.add_middleware(TraceIdMiddleware)
 app.add_exception_handler(ValidationFailure, validation_failure_handler)

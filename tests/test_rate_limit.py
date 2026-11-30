@@ -118,8 +118,12 @@ def test_build_store_with_redis_url_uses_redis(monkeypatch):
 
 
 def test_client_ip_from_forwarded_and_fallback():
-    assert client_ip({"headers": [(b"x-forwarded-for", b"10.0.0.1, 10.0.0.2")]}) == "10.0.0.1"
-    assert client_ip({"headers": [(b"x-forwarded-for", b"  ,")]}) == "unknown"
+    scope_xff = {"headers": [(b"x-forwarded-for", b"10.0.0.1, 10.0.0.2")], "client": ("9.9.9.9", 9)}
+    # Default: ignore XFF (spoofable); use peer.
+    assert client_ip(scope_xff) == "9.9.9.9"
+    assert client_ip(scope_xff, trust_x_forwarded_for=True) == "10.0.0.1"
+    blank_xff = {"headers": [(b"x-forwarded-for", b"  ,")], "client": ("1.1.1.1", 9)}
+    assert client_ip(blank_xff, trust_x_forwarded_for=True) == "unknown"
     assert client_ip({"headers": [], "client": ("127.0.0.1", 9)}) == "127.0.0.1"
     assert client_ip({"headers": []}) == "unknown"
 
