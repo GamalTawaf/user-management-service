@@ -21,11 +21,11 @@ Mirrored in `.agent/rules/coding-gates.mdc`. Prefer `tests/conftest.py` helpers;
 
 ```
 app/
-  identity/    # User, roles, JWT, RBAC
-  orgs/        # Organization tenant
-  users/       # service.py + router (+ schemas/idempotency)
+  identity/    # User, roles, JWT/RBAC, bcrypt login (`/v1/auth/login`)
+  orgs/        # Organization tenant model
+  users/       # service.py + router (+ schemas/idempotency); audit GET lives here
   audit/       # models + service.write_audit
-  outbox/      # service.py + worker + mailer
+  outbox/      # service.py + worker + mailer (attempt budget before failed)
   rate_limit/  # token-bucket middleware (Redis or in-process)
   shared/      # errors, deps, middleware
 ```
