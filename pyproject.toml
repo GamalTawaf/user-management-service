@@ -27,7 +27,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx2>=2.0.0",
-    "mutmut>=3.8.1",
+    "mutmut>=3.9.0",
     "pytest>=9.2.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.17.6",
