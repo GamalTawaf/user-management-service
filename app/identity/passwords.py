@@ -16,3 +16,7 @@ def verify_password(password: str, password_hash: str) -> bool:
     raw = password.encode("utf-8")
     stored = password_hash.encode("utf-8")
     return bcrypt.checkpw(raw, stored)
+
+
+# Matches no password; same cost as a real hash.
+DUMMY_HASH = "$2b$12$" + "." * 53
