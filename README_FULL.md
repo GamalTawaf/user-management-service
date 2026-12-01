@@ -48,8 +48,9 @@ Every create / update / activate / disable / enable / org_create writes `audit_e
 Token-bucket limiter runs as ASGI middleware (before auth):
 
 - Key: client IP. By default the peer address only (`TRUST_X_FORWARDED_FOR=false`). Set `TRUST_X_FORWARDED_FOR=true` only behind a reverse proxy that **overwrites** `X-Forwarded-For`; then the first hop is used. Spoofable if enabled without a trusted proxy.
-- Backend: Redis when `REDIS_URL` is set (hash get/set); otherwise in-process memory (tests / local without Redis). **Caveat:** the in-process store is per-process — multi-worker / multi-replica deploys need Redis for a shared bucket.
+- Backend: Redis when `REDIS_URL` is set (atomic Lua script; if Redis is unreachable, each process limits in memory and redials after 5 s); otherwise in-process memory (tests / local without Redis). **Caveat:** the in-process store is per-process — multi-worker / multi-replica deploys need Redis for a shared bucket.
 - Defaults: capacity `120`, refill `2` tokens/sec (`RATE_LIMIT_CAPACITY`, `RATE_LIMIT_REFILL_PER_SECOND`)
+- Login: also 30 attempts per IP (refill 0.5/s) and 10 per account (refill 1 per 30 s). The account limit lets an attacker slow a victim's logins; the trade-off is that distributed guessing is capped.
 - Exempt: `/v1/health`, `/v1/ready`, OpenAPI docs paths
 - Responses: `X-RateLimit-Limit` / `X-RateLimit-Remaining`; on reject `429` ProblemBody (`rate_limited`) + `Retry-After`
 - Telemetry: `ums.rate_limit.allowed` / `ums.rate_limit.rejected` counters, `rate_limit.consume` spans, Redis client instrumentation; stdlib/uvicorn logs via OTLP → Loki when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`LOG_LEVEL`, default `INFO`)

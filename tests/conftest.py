@@ -21,7 +21,7 @@ os.environ["JWT_SECRET"] = "test-secret-32-bytes-minimum!!!!"
 # High ceiling so suite traffic never trips the shared in-process bucket.
 os.environ.setdefault("RATE_LIMIT_CAPACITY", "100000")
 os.environ.setdefault("RATE_LIMIT_REFILL_PER_SECOND", "1000")
-os.environ.setdefault("REDIS_URL", "")
+os.environ["REDIS_URL"] = ""
 
 from app.audit import models as _audit_models  # noqa: F401
 from app.config import settings
@@ -32,6 +32,7 @@ from app.identity.passwords import hash_password
 from app.main import app
 from app.orgs.models import Organization
 from app.outbox import models as _outbox_models  # noqa: F401
+from app.rate_limit import login as login_limit
 from app.users import idempotency as _idempotency_models  # noqa: F401
 
 TEST_SCHEMA = f"test_{APP_SCHEMA}"
@@ -133,6 +134,12 @@ def db(engine) -> Generator[Session]:
 
 
 SEED_PASSWORD = "password12345"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_login_limits():
+    login_limit._ip_store._buckets.clear()
+    login_limit._account_store._buckets.clear()
 
 
 @pytest.fixture

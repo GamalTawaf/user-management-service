@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.rate_limit import metrics
 from app.rate_limit.bucket import BucketResult, MemoryTokenBucket, RedisTokenBucket
 
+REDIS_TIMEOUT_SECONDS = 0.5
 _EXEMPT_PATHS = frozenset({"/v1/health", "/v1/ready", "/openapi.json", "/docs", "/redoc"})
 
 
@@ -123,7 +124,11 @@ def build_store(
     if url:
         import redis as redis_lib
 
-        client = redis_lib.from_url(url, decode_responses=False)
+        client = redis_lib.from_url(
+            url,
+            socket_connect_timeout=REDIS_TIMEOUT_SECONDS,
+            socket_timeout=REDIS_TIMEOUT_SECONDS,
+        )
         store = RedisTokenBucket(client, capacity=capacity, refill_per_second=refill_per_second)
         return store, "redis"
     memory = MemoryTokenBucket(capacity=capacity, refill_per_second=refill_per_second)
