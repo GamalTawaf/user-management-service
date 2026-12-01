@@ -79,3 +79,24 @@ def test_jwt_secret_guard_accepts_long_secret():
         jwt_secret="test-secret-32-bytes-minimum!!!!",
         allow_insecure_defaults=False,
     ).validate_security()
+
+
+@pytest.mark.parametrize("allow_insecure", [False, True])
+def test_jwt_secret_has_no_default(monkeypatch, allow_insecure: bool):
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    unset = Settings(_env_file=None, allow_insecure_defaults=allow_insecure)
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        unset.validate_security()
+
+
+def test_jwt_secret_guard_rejects_published_demo_secret():
+    demo = Settings(jwt_secret="dev-only-change-me-32bytes-min!!", allow_insecure_defaults=False)
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        demo.validate_security()
+
+
+def test_jwt_secret_guard_allows_demo_secret_when_opted_in():
+    Settings(
+        jwt_secret="dev-only-change-me-32bytes-min!!",
+        allow_insecure_defaults=True,
+    ).validate_security()
