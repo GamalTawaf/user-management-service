@@ -16,6 +16,7 @@ _MIGRATION_LOCK_KEY = 872_014_01
 engine = create_engine(
     settings.database_url,
     pool_pre_ping=True,
+    hide_parameters=True,  # error text reaches logs and traces
     connect_args={"options": f"-csearch_path={APP_SCHEMA}"},
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
