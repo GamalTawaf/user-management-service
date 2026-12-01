@@ -25,6 +25,11 @@ _DEMO_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "status": "invited",
         "org_id": "{{org_id}}",
     },
+    ("post", "/v1/me/password"): {
+        "current_password": SEED_PASSWORD,
+        "new_password": "a-new-password-9",
+    },
+    ("post", "/v1/users/{user_id}/password"): {"new_password": "a-new-password-9"},
     ("patch", "/v1/me"): {"display_name": "Updated Name"},
     ("patch", "/v1/users/{user_id}"): {"display_name": "Patched User"},
     ("post", "/v1/orgs"): {
@@ -36,6 +41,7 @@ _DEMO_BODIES: dict[tuple[str, str], dict[str, Any]] = {
 _TOKEN_FOR: dict[tuple[str, str], str] = {
     ("get", "/v1/me"): "{{member_token}}",
     ("patch", "/v1/me"): "{{member_token}}",
+    ("post", "/v1/me/password"): "{{member_token}}",
     ("get", "/v1/users"): "{{admin_token}}",
     ("post", "/v1/users"): "{{admin_token}}",
     ("get", "/v1/users/stats"): "{{admin_token}}",

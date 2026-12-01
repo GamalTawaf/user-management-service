@@ -20,7 +20,10 @@ invited ──activate──► active ──disable──► disabled
 
 - Disabled users cannot authenticate (`403 Account disabled`).
 - Invited users cannot authenticate until activated.
-- Admins cannot disable themselves.
+- Admins cannot disable themselves or change their own role. Admin actions lock the actor and target in id order and recheck the actor, so at least one active admin always remains.
+- Enabling restores the status the user had before being disabled.
+- Tokens carry a version. Disabling a user or changing their password bumps it, which revokes every earlier token.
+- An invited user needs a password before they can log in: an admin sets one (`POST /v1/users/{id}/password`), then activates. Users change their own with `POST /v1/me/password`.
 - `disabled` ⇒ `disabled_at IS NOT NULL` (DB CHECK).
 
 ### Roles
@@ -61,7 +64,7 @@ Organizations are first-class tenants (`POST/GET /v1/orgs`). Users may optionall
 
 ### Cut list
 
-No real IdP / SSO, password reset / MFA, GraphQL, microservices, AWS deploy, SES. Local login uses bcrypt hashes (`POST /v1/auth/login`). `.env.example` documents knobs; Compose injects its own env.
+No real IdP / SSO, self-service password reset (email link) / MFA, GraphQL, microservices, AWS deploy, SES. Local login uses bcrypt hashes (`POST /v1/auth/login`). `.env.example` documents knobs; Compose injects its own env.
 
 ## How to run
 

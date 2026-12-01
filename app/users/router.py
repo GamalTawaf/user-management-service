@@ -22,17 +22,26 @@ from app.users.idempotency import (
 )
 from app.users.limits import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from app.users.schemas import (
+    ChangePasswordIn,
     CreateOrgIn,
     CreateUserIn,
     OrgOut,
     PatchMeIn,
+    SetPasswordIn,
     UpdateUserIn,
     UserOut,
     UserStatsOut,
 )
 from app.users.serializers import to_org_out, to_user_out
 from app.users.service import activate_user as activate_user_svc
-from app.users.service import apply_after_id, create_organization, patch_me, update_user
+from app.users.service import (
+    apply_after_id,
+    change_password,
+    create_organization,
+    patch_me,
+    set_password,
+    update_user,
+)
 from app.users.service import create_user as create_user_svc
 from app.users.service import disable_user as disable_user_svc
 from app.users.service import enable_user as enable_user_svc
@@ -54,6 +63,11 @@ def me(db: DbSession, ctx: CurrentUser) -> UserOut:
 def me_patch(body: PatchMeIn, db: DbSession, ctx: CurrentUser) -> UserOut:
     user = patch_me(db, ctx, body)
     return to_user_out(user)
+
+
+@router.post("/v1/me/password", status_code=204)
+def me_password(body: ChangePasswordIn, db: DbSession, ctx: CurrentUser) -> None:
+    change_password(db, ctx, body)
 
 
 @router.get("/v1/users/stats", response_model=list[UserStatsOut])
@@ -152,6 +166,11 @@ def enable_user(user_id: uuid.UUID, db: DbSession, ctx: AdminUser) -> UserOut:
 def activate_user(user_id: uuid.UUID, db: DbSession, ctx: AdminUser) -> UserOut:
     user = activate_user_svc(db, ctx, user_id)
     return to_user_out(user)
+
+
+@router.post("/v1/users/{user_id}/password", status_code=204)
+def user_password(user_id: uuid.UUID, body: SetPasswordIn, db: DbSession, ctx: AdminUser) -> None:
+    set_password(db, ctx, user_id, body)
 
 
 @router.get("/v1/users/{user_id}/audit", response_model=list[AuditEventOut])

@@ -46,6 +46,7 @@ def test_auth_uses_db_role_not_token_role(client: TestClient):
         {
             "sub": str(client.seed["member"].uuid),
             "role": "admin",
+            "ver": 0,
             "exp": 9999999999,
         }
     )
