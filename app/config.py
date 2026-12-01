@@ -1,13 +1,15 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _JWT_SECRET_MIN_LEN = 32
+# Published in this repo, so anyone can sign tokens with it.
+_DEMO_JWT_SECRET = "dev-only-change-me-32bytes-min!!"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://ums:ums@localhost:5433/user_mgmt"
-    jwt_secret: str = "dev-only-change-me-32bytes-min!!"
+    jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
     allow_insecure_defaults: bool = False
     otel_service_name: str = "user-management-api"
@@ -28,13 +30,16 @@ class Settings(BaseSettings):
     trust_x_forwarded_for: bool = False
 
     def validate_security(self) -> None:
-        """Refuse short JWT secrets unless explicitly opted into insecure mode."""
-        if len(self.jwt_secret) >= _JWT_SECRET_MIN_LEN:
+        """Refuse unset secrets; refuse short or published ones unless opted in."""
+        if not self.jwt_secret:
+            raise RuntimeError("JWT_SECRET must be set")
+        is_demo = self.jwt_secret == _DEMO_JWT_SECRET
+        if len(self.jwt_secret) >= _JWT_SECRET_MIN_LEN and not is_demo:
             return
         if self.allow_insecure_defaults:
             return
         raise RuntimeError(
-            f"JWT_SECRET must be at least {_JWT_SECRET_MIN_LEN} characters "
+            f"JWT_SECRET must be at least {_JWT_SECRET_MIN_LEN} characters and not the published demo value "
             "(set ALLOW_INSECURE_DEFAULTS=true only for local demos)"
         )
 

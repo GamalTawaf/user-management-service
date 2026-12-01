@@ -46,6 +46,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://ums:ums@db:5432/user_mgmt
       JWT_SECRET: dev-only-change-me-32bytes-min!!
+      ALLOW_INSECURE_DEFAULTS: "true"  # local demo only: the secret above is public
       REDIS_URL: redis://redis:6379/0
       RATE_LIMIT_CAPACITY: "120"
       RATE_LIMIT_REFILL_PER_SECOND: "2"

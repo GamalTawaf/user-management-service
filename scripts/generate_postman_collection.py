@@ -5,26 +5,19 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.identity.auth import mint_token
-from app.identity.models import User, UserRole, UserStatus
 from app.main import app
 
-from scripts.seed import ADMIN_ID, AUDITOR_ID, INVITED_ID, MEMBER_ID, ORG_ID
+from scripts.seed import INVITED_ID, MEMBER_ID, ORG_ID, SEED_PASSWORD
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "postman"
-_POSTMAN_TOKEN_EXP = datetime(2099, 1, 1, tzinfo=UTC)
+_ROLES = ("admin", "member", "auditor")
 _PATH_PARAM = re.compile(r"\{([^}/]+)\}")
 
 _DEMO_BODIES: dict[tuple[str, str], dict[str, Any]] = {
-    ("post", "/v1/auth/login"): {
-        "email": "member@example.com",
-        "password": "password12345",
-    },
     ("post", "/v1/users"): {
         "email": "new.user@example.com",
         "display_name": "New User",
@@ -135,6 +128,30 @@ def _body_for(method: str, path: str) -> str:
     return "{}"
 
 
+def _login_item(role: str) -> dict[str, Any]:
+    body = {"email": f"{role}@example.com", "password": SEED_PASSWORD}
+    capture = [
+        *_SET_ENV,
+        "const body = parseBody();",
+        f"if (body) setEnv('{role}_token', body.access_token);",
+    ]
+    return {
+        "name": f"Login ({role})",
+        "request": {
+            "auth": {"type": "noauth"},
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": _postman_url("/v1/auth/login"),
+            "body": {
+                "mode": "raw",
+                "raw": json.dumps(body, indent=2),
+                "options": {"raw": {"language": "json"}},
+            },
+        },
+        "event": [_event("test", capture)],
+    }
+
+
 def _items_from_openapi(spec: dict[str, Any]) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for path, methods in (spec.get("paths") or {}).items():
@@ -168,35 +185,23 @@ def _items_from_openapi(spec: dict[str, Any]) -> list[dict[str, Any]]:
                 events.append(_event("test", _TEST_SCRIPTS[(method.lower(), path)]))
             if events:
                 item["event"] = events
-            items.append(item)
+            if path != "/v1/auth/login":
+                items.append(item)
     items.sort(key=lambda i: i["name"])
-    return items
-
-
-def _fake_user(user_id, email, role, status=UserStatus.active, org_id=None) -> User:
-    return User(
-        uuid=user_id,
-        email=email,
-        display_name=email.split("@")[0],
-        role=role,
-        status=status,
-        org_id=org_id,
-    )
+    logins = [_login_item(role) for role in _ROLES]
+    return [*logins, *items]  # logins first: a collection run needs their tokens
 
 
 def _environment() -> dict[str, Any]:
-    admin = _fake_user(ADMIN_ID, "admin@example.com", UserRole.admin, org_id=ORG_ID)
-    member = _fake_user(MEMBER_ID, "member@example.com", UserRole.member, org_id=ORG_ID)
-    auditor = _fake_user(AUDITOR_ID, "auditor@example.com", UserRole.auditor)
     values = [
         {"key": "base_url", "value": "http://localhost:8000"},
         {"key": "org_id", "value": str(ORG_ID)},
         {"key": "user_id", "value": str(MEMBER_ID)},
         {"key": "invited_id", "value": str(INVITED_ID)},
         {"key": "idempotency_key", "value": "postman-demo-key"},
-        {"key": "admin_token", "value": mint_token(admin, exp=_POSTMAN_TOKEN_EXP)},
-        {"key": "member_token", "value": mint_token(member, exp=_POSTMAN_TOKEN_EXP)},
-        {"key": "auditor_token", "value": mint_token(auditor, exp=_POSTMAN_TOKEN_EXP)},
+        {"key": "admin_token", "value": ""},
+        {"key": "member_token", "value": ""},
+        {"key": "auditor_token", "value": ""},
         {"key": "token", "value": "{{admin_token}}"},
     ]
     return {
