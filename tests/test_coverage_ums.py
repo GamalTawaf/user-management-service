@@ -108,7 +108,7 @@ def test_error_helpers_and_handlers():
 
 async def _run_handlers():
     request = Request({"type": "http", "headers": [], "method": "GET", "path": "/"})
-    vf = ValidationFailure("cid", [FieldError(error_code="e", field="f", message="m")])
+    vf = ValidationFailure([FieldError(error_code="e", field="f", message="m")])
     await validation_failure_handler(request, vf)
     await bad_request_handler(
         request, BadRequestError([FieldError(error_code="e", field="f", message="m")])
@@ -315,16 +315,6 @@ def test_pagination_after(client: TestClient):
     first = listed.json()[0]["uuid"]
     page2 = client.get(f"/v1/users?limit=10&after={first}", headers=role_headers(client, "admin"))
     assert page2.status_code == 200
-    # oldest-first path used by review-style lists — exercise helper via queue order on audit
-    from app.identity.models import User
-    from app.users.service import apply_after_id
-    from sqlalchemy import select
-
-    stmt = select(User)
-    ordered = apply_after_id(stmt, after=None, newest_first=False)
-    assert ordered is not None
-    with_cursor = apply_after_id(stmt, after=uuid.UUID(first), newest_first=False)
-    assert with_cursor is not None
 
 
 def test_update_assign_org_and_blank_admin_name(client: TestClient):

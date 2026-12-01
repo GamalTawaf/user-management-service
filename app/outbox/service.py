@@ -21,7 +21,9 @@ _MAX_BACKOFF = timedelta(hours=1)
 
 def enqueue_user_welcome(db: Session, user: User) -> OutboxEvent:
     to_addr = user.email
-    org = db.get(Organization, user.org_id) if user.org_id else None
+    in_org = Organization.uuid == user.org_id
+    org_stmt = select(Organization).where(in_org)
+    org = db.scalar(org_stmt)
     org_line = f" Organization: {org.name}." if org is not None else ""
     subject = f"Welcome, {user.display_name}"
     body = (
@@ -35,8 +37,6 @@ def enqueue_user_welcome(db: Session, user: User) -> OutboxEvent:
         subject_user_id=user.uuid,
         org_id=user.org_id,
         payload={"to": to_addr, "subject": subject, "body": body},
-        status=OutboxStatus.pending,
-        attempts=0,
     )
     db.add(event)
     return event
@@ -53,8 +53,6 @@ def enqueue_status_notice(db: Session, user: User, *, previous: str) -> OutboxEv
         subject_user_id=user.uuid,
         org_id=user.org_id,
         payload={"to": user.email, "subject": subject, "body": body},
-        status=OutboxStatus.pending,
-        attempts=0,
     )
     db.add(event)
     return event
@@ -76,14 +74,14 @@ def claim_next(db: Session) -> OutboxEvent | None:
     return db.scalar(stmt)
 
 
-def mark_sent(db: Session, event: OutboxEvent) -> None:
+def mark_sent(event: OutboxEvent) -> None:
     event.status = OutboxStatus.sent
     event.attempts = event.attempts + 1
     event.sent_at = utc_now()
     event.last_error = None
 
 
-def mark_failed(db: Session, event: OutboxEvent, error: str) -> None:
+def mark_failed(event: OutboxEvent, error: str) -> None:
     """Record a send error; keep pending until attempts reach outbox_max_attempts."""
     event.attempts = event.attempts + 1
     event.last_error = error[:2000]
@@ -102,19 +100,19 @@ def process_batch(db: Session, *, send_fn=send_smtp, limit: int | None = None) -
         event = claim_next(db)
         if event is None:
             return processed
-        _deliver(db, event, send_fn)
+        _deliver(event, send_fn)
         db.commit()
     return batch_size
 
 
-def _deliver(db: Session, event: OutboxEvent, send_fn) -> None:
+def _deliver(event: OutboxEvent, send_fn) -> None:
     payload = event.payload
     event_id = str(event.uuid)
     try:
         send_fn(payload["to"], payload["subject"], payload["body"])
     except Exception as exc:
         err = str(exc)
-        mark_failed(db, event, err)
+        mark_failed(event, err)
         gave_up = event.status == OutboxStatus.failed
         outcome = "failed" if gave_up else "retry"
         _log.warning(
@@ -125,5 +123,5 @@ def _deliver(db: Session, event: OutboxEvent, send_fn) -> None:
             err,
         )
     else:
-        mark_sent(db, event)
+        mark_sent(event)
         _log.info("outbox_send_ok event_id=%s kind=%s", event_id, event.kind)

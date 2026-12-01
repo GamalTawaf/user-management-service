@@ -15,7 +15,7 @@ Every PR **must** be classified into exactly one lane and labeled on GitHub: `lo
 |------|-------|-------------------|
 | **Low** | `low` | No system behavior change: docs (`*.md`), `.agent/`, plans, comments, formatting-only, lockfile/tooling config with no runtime effect (`pyproject.toml` / `uv.lock` / CI YAML that only renames steps, Postman regen with same contract). |
 | **Medium** | `medium` | Observable contract change that is **backward compatible**: additive response/schema fields, new optional request fields with defaults, new non-breaking endpoints, additive OpenAPI. Existing clients keep working. |
-| **High** | `high` | Behavior or logic change in main components: validation rules, status machine, claim/decide/reassign/COI/RBAC, auth, DB constraints/migrations that affect semantics, removed/renamed fields, status code changes, error_code changes, anything that can break callers or alter who wins a race. |
+| **High** | `high` | Behavior or logic change in main components: validation rules, status machine, lifecycle/RBAC, auth, DB constraints/migrations that affect semantics, removed/renamed fields, status code changes, error_code changes, anything that can break callers or alter who wins a race. |
 
 ## Classification rules
 

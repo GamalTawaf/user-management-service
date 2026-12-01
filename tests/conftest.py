@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import secrets
 import tempfile
 import uuid
 from collections.abc import Generator
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://ums:ums@localhost:5433/user_mgmt")
 # Not setdefault: the README has people export the demo secret, which the app rejects.
-os.environ["JWT_SECRET"] = "test-secret-32-bytes-minimum!!!!"
+os.environ["JWT_SECRET"] = secrets.token_hex(32)
 # High ceiling so suite traffic never trips the shared in-process bucket.
 os.environ.setdefault("RATE_LIMIT_CAPACITY", "100000")
 os.environ.setdefault("RATE_LIMIT_REFILL_PER_SECOND", "1000")

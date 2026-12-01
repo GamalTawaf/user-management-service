@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
 from app.db import engine
@@ -20,6 +21,7 @@ from app.shared.errors import (
     http_exception_handler,
     not_found_handler,
     request_validation_handler,
+    unhandled_error_handler,
     validation_failure_handler,
 )
 from app.shared.middleware import TRACE_ID_HEADER, LimitRequestBodyMiddleware, TraceIdMiddleware
@@ -79,7 +81,8 @@ app.add_exception_handler(BadRequestError, bad_request_handler)
 app.add_exception_handler(ConflictError, conflict_handler)
 app.add_exception_handler(NotFoundError, not_found_handler)
 app.add_exception_handler(ForbiddenError, forbidden_handler)
-app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(Exception, unhandled_error_handler)
 
 app.include_router(auth_router)
 app.include_router(users_router)

@@ -1,3 +1,4 @@
+import secrets
 from unittest.mock import MagicMock
 
 import pytest
@@ -76,7 +77,7 @@ def test_jwt_secret_guard_allows_insecure_override():
 
 def test_jwt_secret_guard_accepts_long_secret():
     Settings(
-        jwt_secret="test-secret-32-bytes-minimum!!!!",
+        jwt_secret=secrets.token_hex(32),
         allow_insecure_defaults=False,
     ).validate_security()
 
@@ -100,3 +101,12 @@ def test_jwt_secret_guard_allows_demo_secret_when_opted_in():
         jwt_secret="dev-only-change-me-32bytes-min!!",
         allow_insecure_defaults=True,
     ).validate_security()
+
+
+@pytest.mark.parametrize(
+    "weak",
+    ["test-secret-32-bytes-minimum!!!!", "ci-secret-32-bytes-minimum-key!!", " " * 32, "a" * 40],
+)
+def test_jwt_secret_guard_rejects_published_and_trivial_secrets(weak: str):
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        Settings(jwt_secret=weak, allow_insecure_defaults=False).validate_security()

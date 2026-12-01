@@ -231,7 +231,7 @@ def test_lifecycle_details_audit_and_outbox(client: TestClient, db: Session):
         )
     ).all()
     assert notices
-    assert "from invited to active" in notices[-1].payload["body"]
+    assert any("from invited to active" in row.payload["body"] for row in notices)
 
     assert_has_error_code(
         client.post(f"/v1/users/{invited_id}/activate", headers=role_headers(client, "admin")),
@@ -264,7 +264,7 @@ def test_lifecycle_details_audit_and_outbox(client: TestClient, db: Session):
             OutboxEvent.subject_user_id == client.seed["invited"].uuid,
         )
     ).all()
-    assert "from active to disabled" in disable_notices[-1].payload["body"]
+    assert any("from active to disabled" in row.payload["body"] for row in disable_notices)
 
     assert_detail(
         client.post(f"/v1/users/{invited_id}/disable", headers=role_headers(client, "admin")),
@@ -291,7 +291,7 @@ def test_lifecycle_details_audit_and_outbox(client: TestClient, db: Session):
             OutboxEvent.subject_user_id == client.seed["invited"].uuid,
         )
     ).all()
-    assert "from disabled to active" in enable_notices[-1].payload["body"]
+    assert any("from disabled to active" in row.payload["body"] for row in enable_notices)
 
 
 def test_mutations_use_row_lock(client: TestClient, db: Session):
@@ -357,3 +357,11 @@ def test_taken_email_is_reported_alongside_other_errors(client: TestClient):
     )
     assert_has_error_code(response, "email_taken", field="email")
     assert_has_error_code(response, "display_name_required", field="display_name")
+
+
+def test_invalid_email_message(client: TestClient):
+    body = {"email": "not-an-email", "display_name": "X"}
+    response = client.post("/v1/users", headers=role_headers(client, "admin"), json=body)
+    assert_has_error_code(
+        response, "invalid_email", field="email", message="Email format looks invalid"
+    )

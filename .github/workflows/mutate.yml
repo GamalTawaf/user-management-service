@@ -10,7 +10,6 @@ on:
 
 env:
   DATABASE_URL: postgresql+psycopg://ums:ums@localhost:5432/user_mgmt
-  JWT_SECRET: ci-secret-32-bytes-minimum-key!!
 
 jobs:
   mutate:
@@ -40,7 +39,7 @@ jobs:
       - name: skip (meta-only change)
         if: ${{ !inputs.code }}
         run: echo "Skipping mutate — no code paths changed"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ inputs.code }}
       - uses: ./.github/actions/setup-project
         if: ${{ inputs.code }}

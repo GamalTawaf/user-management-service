@@ -5,6 +5,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, Field
 
+from app.users.limits import MAX_EMAIL
+
 MAX_PASSWORD_BYTES = 72  # bcrypt's input limit
 
 
@@ -29,6 +31,21 @@ def reject_control_characters(value: str) -> str:
 
 
 Text = Annotated[str, AfterValidator(reject_control_characters)]
+
+
+def limit_normalized_email(value: str) -> str:
+    # Lowercasing can lengthen text ("İ" becomes two characters).
+    normalized = value.strip().lower()
+    if len(normalized) > MAX_EMAIL:
+        raise ValueError(f"Email must be at most {MAX_EMAIL} characters")
+    return value
+
+
+Email = Annotated[
+    Text,
+    Field(min_length=3, max_length=MAX_EMAIL),
+    AfterValidator(limit_normalized_email),
+]
 Password = Annotated[
     str,
     Field(min_length=8, max_length=MAX_PASSWORD_BYTES),

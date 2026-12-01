@@ -1,1 +1,1 @@
-"""Transactional outbox for decision notifications (SMTP via worker)."""
+"""Transactional outbox for account notifications (SMTP via worker)."""

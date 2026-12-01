@@ -1,7 +1,7 @@
 import uuid as uuid_lib
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,12 +12,13 @@ class AuditEvent(Base):
     """Append-only who/when/what for user lifecycle changes."""
 
     __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_subject_user_id", "subject_user_id"),)
 
     uuid: Mapped[uuid_lib.UUID] = mapped_column(
         "id", UUID(as_uuid=True), primary_key=True, default=uuid_lib.uuid4
     )
     subject_user_id: Mapped[uuid_lib.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
     actor_user_id: Mapped[uuid_lib.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False

@@ -36,6 +36,7 @@ class User(Base):
             name="ck_disabled_requires_timestamp",
         ),
         Index("ix_users_org_created", "org_id", "created_at"),
+        Index("ix_users_created_id", "created_at", "id"),
         Index("ix_users_status_role", "status", "role"),
     )
 

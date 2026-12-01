@@ -6,12 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.shared.text import Password, Text
-from app.users.limits import MAX_DISPLAY_NAME, MAX_EMAIL
+from app.shared.text import Email, Password, Text
+from app.users.limits import MAX_DISPLAY_NAME
 
 
 class CreateUserIn(BaseModel):
-    email: Text = Field(min_length=3, max_length=MAX_EMAIL)
+    email: Email
     display_name: Text = Field(min_length=1, max_length=MAX_DISPLAY_NAME)
     role: Literal["admin", "member", "auditor"] = "member"
     org_id: uuid.UUID | None = None
@@ -57,7 +57,7 @@ class UserStatsOut(BaseModel):
 
 class CreateOrgIn(BaseModel):
     name: Text = Field(min_length=1, max_length=255)
-    notification_email: Text = Field(min_length=3, max_length=MAX_EMAIL)
+    notification_email: Email
 
 
 class OrgOut(BaseModel):

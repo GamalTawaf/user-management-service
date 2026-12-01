@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-import uuid
+from collections.abc import Mapping
 from typing import Any, NoReturn
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
+from starlette.types import Scope
+
+TRACE_ID_HEADER = "X-Trace-Id"
 
 
 class FieldError(BaseModel):
@@ -68,10 +72,7 @@ OPENAPI_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 
 
 class ValidationFailure(Exception):
-    def __init__(
-        self, correlation_id: str, errors: list[FieldError], detail: str = "Validation failed"
-    ):
-        self.correlation_id = correlation_id
+    def __init__(self, errors: list[FieldError], detail: str = "Validation failed"):
         self.errors = errors
         self.detail = detail
         super().__init__(detail)
@@ -80,11 +81,9 @@ class ValidationFailure(Exception):
 def raise_validation(
     errors: list[FieldError],
     *,
-    correlation_id: str | None = None,
     detail: str = "Validation failed",
 ) -> NoReturn:
-    cid = correlation_id or uuid.uuid4().hex
-    raise ValidationFailure(correlation_id=cid, errors=errors, detail=detail)
+    raise ValidationFailure(errors=errors, detail=detail)
 
 
 def raise_field(error_code: str, field: str, message: str) -> NoReturn:
@@ -121,54 +120,59 @@ class ForbiddenError(Exception):
         super().__init__(detail)
 
 
-async def validation_failure_handler(_request: Request, exc: ValidationFailure) -> JSONResponse:
-    body = ProblemBody(
-        detail=exc.detail,
-        errors=exc.errors,
-        correlation_id=exc.correlation_id,
-    )
-    payload = body.model_dump()
-    return JSONResponse(status_code=422, content=payload)
+def problem_response(
+    scope: Scope,
+    status_code: int,
+    detail: str,
+    *,
+    errors: list[FieldError] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    state = scope.get("state") or {}
+    trace_id = state.get("trace_id")
+    listed = errors or []
+    body = ProblemBody(detail=detail, errors=listed, correlation_id=trace_id)
+    content = body.model_dump()
+    return JSONResponse(status_code=status_code, content=content, headers=headers)
+
+
+async def validation_failure_handler(request: Request, exc: ValidationFailure) -> JSONResponse:
+    return problem_response(request.scope, 422, exc.detail, errors=exc.errors)
 
 
 async def request_validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     pydantic_errors = exc.errors()
     errors = field_errors_from_pydantic(pydantic_errors)
-    body = ProblemBody(
-        detail="Validation failed",
-        errors=errors,
-        correlation_id=uuid.uuid4().hex,
-    )
-    content = body.model_dump()
-    return JSONResponse(status_code=422, content=content)
+    return problem_response(request.scope, 422, "Validation failed", errors=errors)
 
 
-async def bad_request_handler(_request: Request, exc: BadRequestError) -> JSONResponse:
-    body = ProblemBody(detail=exc.detail, errors=exc.errors)
-    content = body.model_dump()
-    return JSONResponse(status_code=400, content=content)
+async def bad_request_handler(request: Request, exc: BadRequestError) -> JSONResponse:
+    return problem_response(request.scope, 400, exc.detail, errors=exc.errors)
 
 
-async def conflict_handler(_request: Request, exc: ConflictError) -> JSONResponse:
-    body = ProblemBody(detail=exc.detail, errors=exc.errors)
-    content = body.model_dump()
-    return JSONResponse(status_code=409, content=content)
+async def conflict_handler(request: Request, exc: ConflictError) -> JSONResponse:
+    return problem_response(request.scope, 409, exc.detail, errors=exc.errors)
 
 
-async def not_found_handler(_request: Request, exc: NotFoundError) -> JSONResponse:
-    body = ProblemBody(detail=exc.detail)
-    content = body.model_dump()
-    return JSONResponse(status_code=404, content=content)
+async def not_found_handler(request: Request, exc: NotFoundError) -> JSONResponse:
+    return problem_response(request.scope, 404, exc.detail)
 
 
-async def forbidden_handler(_request: Request, exc: ForbiddenError) -> JSONResponse:
-    body = ProblemBody(detail=exc.detail)
-    content = body.model_dump()
-    return JSONResponse(status_code=403, content=content)
+async def forbidden_handler(request: Request, exc: ForbiddenError) -> JSONResponse:
+    return problem_response(request.scope, 403, exc.detail)
 
 
-async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
-    body = ProblemBody(detail=detail)
-    content = body.model_dump()
-    return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
+    given = exc.headers or {}
+    headers = dict(given)
+    if exc.status_code == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    return problem_response(request.scope, exc.status_code, detail, headers=headers)
+
+
+async def unhandled_error_handler(request: Request, _exc: Exception) -> JSONResponse:
+    # Runs outside TraceIdMiddleware, so it sets the header itself.
+    trace_id = request.state.trace_id
+    headers = {TRACE_ID_HEADER: trace_id}
+    return problem_response(request.scope, 500, "Internal server error", headers=headers)

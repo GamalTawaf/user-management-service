@@ -1,13 +1,15 @@
 services:
   db:
     image: postgres:19
+    # Terse: DETAIL lines on constraint errors contain emails.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: ums
       POSTGRES_PASSWORD: ums
       POSTGRES_DB: user_mgmt
     ports:
       # Host 5433 avoids clash with other local Postgres stacks on 5432.
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ums -d user_mgmt"]
       interval: 2s
@@ -16,14 +18,20 @@ services:
 
   maildev:
     image: maildev/maildev:2.1.0
+    # The image probes localhost, which resolves to ::1 where it does not listen.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:1080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
     ports:
-      - "1080:1080"
-      - "1025:1025"
+      - "127.0.0.1:1080:1080"
+      - "127.0.0.1:1025:1025"
 
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -33,16 +41,16 @@ services:
   otel-lgtm:
     image: grafana/otel-lgtm:0.41.1
     ports:
-      - "3000:3000"
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     # Image HEALTHCHECK covers Grafana/Loki/Tempo/collector; wait for it
     # before api/worker so OTLP HTTP to :4318 is not a startup race.
 
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg://ums:ums@db:5432/user_mgmt
       JWT_SECRET: dev-only-change-me-32bytes-min!!

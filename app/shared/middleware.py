@@ -4,11 +4,12 @@ import uuid
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings
+from app.shared.errors import TRACE_ID_HEADER, problem_response
 
-TRACE_ID_HEADER = "X-Trace-Id"
 _MAX_TRACE_ID_LEN = 128
 
 
@@ -32,18 +33,35 @@ class TraceIdMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class LimitRequestBodyMiddleware(BaseHTTPMiddleware):
-    """Reject oversized bodies early (mirror this limit on any reverse proxy)."""
+class LimitRequestBodyMiddleware:
+    """Buffer the body up to the limit, so chunked uploads cannot exceed it either."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        header = request.headers.get("content-length")
-        if (
-            header is not None
-            and header.isdigit()
-            and int(header) > settings.max_request_body_bytes
-        ):
-            return JSONResponse(
-                status_code=413,
-                content={"detail": "Request body too large"},
-            )
-        return await call_next(request)
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        messages: list[Message] = []
+        size = 0
+        more = True
+        while more:
+            message = await receive()
+            messages.append(message)
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > settings.max_request_body_bytes:
+                response = problem_response(scope, 413, "Request body too large")
+                await response(scope, receive, send)
+                return
+            more = message.get("more_body", False)
+        replay = iter(messages)
+
+        async def _receive() -> Message:
+            buffered = next(replay, None)
+            if buffered is not None:
+                return buffered
+            return await receive()
+
+        await self.app(scope, _receive, send)

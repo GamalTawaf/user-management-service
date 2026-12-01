@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.rate_limit import metrics
 from app.rate_limit.bucket import BucketResult, MemoryTokenBucket, RedisTokenBucket
+from app.shared.errors import FieldError, problem_response
 
 REDIS_TIMEOUT_SECONDS = 0.5
 _EXEMPT_PATHS = frozenset({"/v1/health", "/v1/ready", "/openapi.json", "/docs", "/redoc"})
@@ -85,18 +85,15 @@ class RateLimitMiddleware:
         metrics.record_decision(allowed=result.allowed, backend=self._backend)
 
         if not result.allowed:
-            body = {
-                "detail": "Rate limit exceeded",
-                "errors": [
-                    {
-                        "error_code": "rate_limited",
-                        "field": "request",
-                        "message": "Too many requests; retry after the Retry-After header",
-                    }
-                ],
-            }
+            error = FieldError(
+                error_code="rate_limited",
+                field="request",
+                message="Too many requests; retry after the Retry-After header",
+            )
             denied_headers = _rate_headers(result)
-            response = JSONResponse(body, status_code=429, headers=denied_headers)
+            response = problem_response(
+                scope, 429, "Rate limit exceeded", errors=[error], headers=denied_headers
+            )
             await response(scope, receive, send)
             return
 
