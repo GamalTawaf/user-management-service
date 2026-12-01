@@ -1,7 +1,7 @@
 """Poll pending outbox rows and deliver via SMTP.
 
 Run: ``python -m app.outbox.worker`` (Compose service ``outbox-worker``).
-Single-worker deploy: use SKIP LOCKED so a second process would not double-send.
+Delivery is at least once. SKIP LOCKED lets several workers run without double-sending.
 """
 
 from __future__ import annotations
@@ -33,7 +33,13 @@ def run_loop(*, once: bool = False) -> None:
         time.sleep(settings.outbox_poll_seconds)  # pragma: no cover
 
 
-def main() -> None:  # pragma: no cover
+def main() -> None:
+    if not settings.smtp_host:
+        raise RuntimeError("SMTP_HOST must be set to run the outbox worker")
+    _start()
+
+
+def _start() -> None:  # pragma: no cover
     configure_telemetry()
     poll = settings.outbox_poll_seconds
     _log.info("outbox worker starting poll_seconds=%s", poll)

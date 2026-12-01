@@ -144,10 +144,9 @@ def _noop_send(*_a, **_k):
     return None
 
 
-def test_mailer_noop_and_outbox(db: Session, client: TestClient, caplog):
+def test_outbox_outcomes_are_logged(db: Session, client: TestClient, caplog):
     import logging
 
-    send_smtp("a@b.co", "s", "b")  # smtp_host empty → no-op
     client.post(
         "/v1/users",
         headers=role_headers(client, "admin"),

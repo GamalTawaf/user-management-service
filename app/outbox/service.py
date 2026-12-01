@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.clock import utc_now
@@ -13,6 +14,9 @@ from app.outbox.mailer import send_smtp
 from app.outbox.models import OutboxEvent, OutboxKind, OutboxStatus
 
 _log = logging.getLogger(__name__)
+
+_BASE_BACKOFF = timedelta(seconds=30)
+_MAX_BACKOFF = timedelta(hours=1)
 
 
 def enqueue_user_welcome(db: Session, user: User) -> OutboxEvent:
@@ -56,18 +60,20 @@ def enqueue_status_notice(db: Session, user: User, *, previous: str) -> OutboxEv
     return event
 
 
-def claim_batch(db: Session, *, limit: int | None = None) -> list[OutboxEvent]:
-    batch_size = limit if limit is not None else settings.outbox_batch_size
+def claim_next(db: Session) -> OutboxEvent | None:
+    """Lock the oldest due event, skipping any another worker is already sending."""
     pending = OutboxEvent.status == OutboxStatus.pending
+    # Database clock on both sides: app and database clocks may differ.
+    now = func.now()
+    due = OutboxEvent.next_attempt_at <= now
     stmt = (
         select(OutboxEvent)
-        .where(pending)
+        .where(pending, due)
         .order_by(OutboxEvent.created_at)
-        .limit(batch_size)
+        .limit(1)
         .with_for_update(skip_locked=True)
     )
-    rows = db.scalars(stmt).all()
-    return list(rows)
+    return db.scalar(stmt)
 
 
 def mark_sent(db: Session, event: OutboxEvent) -> None:
@@ -84,37 +90,40 @@ def mark_failed(db: Session, event: OutboxEvent, error: str) -> None:
     max_attempts = settings.outbox_max_attempts
     if event.attempts >= max_attempts:
         event.status = OutboxStatus.failed
-    else:
-        event.status = OutboxStatus.pending
+        return
+    backoff = min(_MAX_BACKOFF, _BASE_BACKOFF * 2 ** (event.attempts - 1))
+    event.next_attempt_at = func.now() + backoff
 
 
 def process_batch(db: Session, *, send_fn=send_smtp, limit: int | None = None) -> int:
-    events = claim_batch(db, limit=limit)
-    for event in events:
-        payload = event.payload
-        event_id = str(event.uuid)
-        try:
-            send_fn(payload["to"], payload["subject"], payload["body"])
-        except Exception as exc:
-            err = str(exc)
-            mark_failed(db, event, err)
-            if event.status == OutboxStatus.failed:
-                _log.warning(
-                    "outbox_send_failed event_id=%s attempts=%s error=%s",
-                    event_id,
-                    event.attempts,
-                    err,
-                )
-            else:
-                _log.warning(
-                    "outbox_send_retry event_id=%s attempts=%s error=%s",
-                    event_id,
-                    event.attempts,
-                    err,
-                )
-        else:
-            mark_sent(db, event)
-            _log.info("outbox_send_ok event_id=%s kind=%s", event_id, event.kind)
-    if events:
+    """Send due events one transaction each, so a crash can resend only the one in flight."""
+    batch_size = limit if limit is not None else settings.outbox_batch_size
+    for processed in range(batch_size):
+        event = claim_next(db)
+        if event is None:
+            return processed
+        _deliver(db, event, send_fn)
         db.commit()
-    return len(events)
+    return batch_size
+
+
+def _deliver(db: Session, event: OutboxEvent, send_fn) -> None:
+    payload = event.payload
+    event_id = str(event.uuid)
+    try:
+        send_fn(payload["to"], payload["subject"], payload["body"])
+    except Exception as exc:
+        err = str(exc)
+        mark_failed(db, event, err)
+        gave_up = event.status == OutboxStatus.failed
+        outcome = "failed" if gave_up else "retry"
+        _log.warning(
+            "outbox_send_%s event_id=%s attempts=%s error=%s",
+            outcome,
+            event_id,
+            event.attempts,
+            err,
+        )
+    else:
+        mark_sent(db, event)
+        _log.info("outbox_send_ok event_id=%s kind=%s", event_id, event.kind)
