@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session
 from app.audit.service import write_audit
 from app.clock import utc_now
 from app.identity.models import User, UserRole, UserStatus
-from app.identity.passwords import hash_password
+from app.identity.passwords import hash_password, verify_password
 from app.identity.schemas import UserContext
 from app.orgs.models import Organization
 from app.outbox.service import enqueue_status_notice, enqueue_user_welcome
+from app.rate_limit.login import limit_account
 from app.shared.errors import (
     ConflictError,
     FieldError,
@@ -20,9 +21,16 @@ from app.shared.errors import (
     raise_field,
     raise_validation,
 )
-from app.users.helpers import apply_after_id, get_user, validate_email
+from app.users.helpers import apply_after_id, get_user, lock_for_admin, validate_email
 from app.users.idempotency import store_record
-from app.users.schemas import CreateOrgIn, CreateUserIn, PatchMeIn, UpdateUserIn
+from app.users.schemas import (
+    ChangePasswordIn,
+    CreateOrgIn,
+    CreateUserIn,
+    PatchMeIn,
+    SetPasswordIn,
+    UpdateUserIn,
+)
 from app.users.serializers import to_user_out
 
 # Re-export helpers so callers keep importing from service.
@@ -175,7 +183,7 @@ def _log_user_created(user: User) -> None:
 
 
 def update_user(db: Session, admin: UserContext, user_id: uuid.UUID, body: UpdateUserIn) -> User:
-    user = get_user(db, user_id, for_update=True)
+    user = lock_for_admin(db, admin, user_id)
     errors: list[FieldError] = []
     changes: dict[str, str] = {}
 
@@ -194,6 +202,8 @@ def update_user(db: Session, admin: UserContext, user_id: uuid.UUID, body: Updat
             changes["display_name"] = name
 
     if body.role is not None:
+        if admin.user_id == user_id and body.role != user.role:
+            raise ForbiddenError("Cannot change your own role")
         user.role = UserRole(body.role)
         changes["role"] = body.role
 
@@ -253,11 +263,13 @@ def patch_me(db: Session, ctx: UserContext, body: PatchMeIn) -> User:
 def disable_user(db: Session, admin: UserContext, user_id: uuid.UUID):
     if admin.user_id == user_id:
         raise ForbiddenError("Cannot disable your own account")
-    user = get_user(db, user_id, for_update=True)
+    user = lock_for_admin(db, admin, user_id)
     if user.status == UserStatus.disabled:
         raise ConflictError("User already disabled")
     previous = user.status.value
+    user.status_before_disable = user.status
     user.status = UserStatus.disabled
+    user.token_version += 1
     user.disabled_at = utc_now()
     enqueue_status_notice(db, user, previous=previous)
     return audit_commit_refresh(
@@ -270,11 +282,13 @@ def disable_user(db: Session, admin: UserContext, user_id: uuid.UUID):
 
 
 def enable_user(db: Session, admin: UserContext, user_id: uuid.UUID):
-    user = get_user(db, user_id, for_update=True)
+    user = lock_for_admin(db, admin, user_id)
     if user.status != UserStatus.disabled:
         raise ConflictError("User is not disabled")
     previous = user.status.value
-    user.status = UserStatus.active
+    # NULL for users disabled before this column existed.
+    user.status = user.status_before_disable or UserStatus.active
+    user.status_before_disable = None
     user.disabled_at = None
     enqueue_status_notice(db, user, previous=previous)
     return audit_commit_refresh(
@@ -282,12 +296,12 @@ def enable_user(db: Session, admin: UserContext, user_id: uuid.UUID):
         user,
         actor_user_id=admin.user_id,
         action="user_enable",
-        payload={"user_id": str(user_id), "from": previous, "to": "active"},
+        payload={"user_id": str(user_id), "from": previous, "to": user.status.value},
     )
 
 
 def activate_user(db: Session, admin: UserContext, user_id: uuid.UUID):
-    user = get_user(db, user_id, for_update=True)
+    user = lock_for_admin(db, admin, user_id)
     if user.status != UserStatus.invited:
         raise_field(
             "invalid_status",
@@ -303,6 +317,41 @@ def activate_user(db: Session, admin: UserContext, user_id: uuid.UUID):
         actor_user_id=admin.user_id,
         action="user_activate",
         payload={"user_id": str(user_id), "from": previous, "to": "active"},
+    )
+
+
+def _replace_password(user: User, new_password: str) -> None:
+    user.password_hash = hash_password(new_password)
+    user.token_version += 1
+
+
+def change_password(db: Session, ctx: UserContext, body: ChangePasswordIn) -> None:
+    limit_account(ctx.email)
+    user = get_user(db, ctx.user_id, for_update=True)
+    stored_hash = user.password_hash
+    if stored_hash is None or not verify_password(body.current_password, stored_hash):
+        raise ForbiddenError("Current password is incorrect")
+    _replace_password(user, body.new_password)
+    audit_commit_refresh(
+        db,
+        user,
+        actor_user_id=ctx.user_id,
+        action="password_change",
+        payload={"user_id": str(ctx.user_id)},
+    )
+
+
+def set_password(db: Session, admin: UserContext, user_id: uuid.UUID, body: SetPasswordIn) -> None:
+    if admin.user_id == user_id:
+        raise ForbiddenError("Use /v1/me/password to change your own password")
+    user = lock_for_admin(db, admin, user_id)
+    _replace_password(user, body.new_password)
+    audit_commit_refresh(
+        db,
+        user,
+        actor_user_id=admin.user_id,
+        action="password_set",
+        payload={"user_id": str(user_id)},
     )
 
 

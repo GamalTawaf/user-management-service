@@ -24,6 +24,7 @@ def mint_token(user: User, *, hours: int = 24, exp: datetime | None = None) -> s
         "role": user.role.value,
         "org_id": str(user.org_id) if user.org_id else None,
         "email": user.email,
+        "ver": user.token_version,
         "exp": exp if exp is not None else datetime.now(UTC) + timedelta(hours=hours),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
@@ -59,6 +60,8 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
     if user.status == UserStatus.invited:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account not activated")
+    if data.get("ver") != user.token_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token revoked")
     return UserContext(
         user_id=user.uuid,
         role=user.role,

@@ -29,6 +29,15 @@ class PatchMeIn(BaseModel):
     display_name: Text = Field(min_length=1, max_length=MAX_DISPLAY_NAME)
 
 
+class ChangePasswordIn(BaseModel):
+    current_password: Password
+    new_password: Password
+
+
+class SetPasswordIn(BaseModel):
+    new_password: Password
+
+
 class UserOut(BaseModel):
     uuid: uuid.UUID
     email: str
