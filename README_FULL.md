@@ -37,7 +37,7 @@ Every create / update / activate / disable / enable / org_create writes `audit_e
 
 ### Outbox
 
-`user_welcome` on create; `user_status` on activate/disable/enable. Worker polls with `SKIP LOCKED` → MailDev. Transient send errors leave the row `pending` and increment `attempts` until `OUTBOX_MAX_ATTEMPTS` (default 5), then `failed`.
+`user_welcome` on create; `user_status` on activate/disable/enable. Worker polls with `SKIP LOCKED` → MailDev. Each event is sent and committed on its own, so delivery is at least once and a crash can resend only the event in flight. Send errors back off from 30 s, doubling to a 1 h cap, until `OUTBOX_MAX_ATTEMPTS` (default 8, about an hour), then `failed`. The worker refuses to start without `SMTP_HOST`.
 
 ### Idempotency
 
