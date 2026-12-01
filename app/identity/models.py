@@ -8,6 +8,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
+# Postgres default name for the UNIQUE on users.email (see the initial migration).
+EMAIL_UNIQUE_CONSTRAINT = "users_email_key"
+
 
 class UserRole(enum.StrEnum):
     """API actor roles. Wire values stay stable for JWT/RBAC."""
