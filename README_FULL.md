@@ -41,7 +41,7 @@ Every create / update / activate / disable / enable / org_create writes `audit_e
 
 ### Idempotency
 
-`Idempotency-Key` on `POST /v1/users` only; scoped per admin. Same key + body → replay 201; different body → 409.
+`Idempotency-Key` on `POST /v1/users` only; scoped per admin. Same key + body → replay 201; different body → 409. The stored body hash is an HMAC keyed with `JWT_SECRET` (the body can hold a password), so rotating the secret makes retries of old keys return 409.
 
 ### Rate limiting
 

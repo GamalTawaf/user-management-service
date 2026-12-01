@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import uuid
 from datetime import datetime
@@ -11,6 +12,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, func, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from app.config import settings
 from app.db import Base
 from app.shared.errors import ConflictError, FieldError, raise_bad_request
 from app.users.schemas import CreateUserIn, UserOut
@@ -56,7 +58,9 @@ def body_hash(body: CreateUserIn) -> str:
     payload = body.model_dump(mode="json")
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     encoded = canonical.encode()
-    digest = hashlib.sha256(encoded)
+    # Keyed: the body holds a password, so a plain hash could be brute-forced offline.
+    secret = settings.jwt_secret.encode()
+    digest = hmac.new(secret, b"idempotency:" + encoded, hashlib.sha256)
     return digest.hexdigest()
 
 
