@@ -16,7 +16,8 @@ from sqlalchemy.engine.url import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://ums:ums@localhost:5433/user_mgmt")
-os.environ.setdefault("JWT_SECRET", "test-secret-32-bytes-minimum!!!!")
+# Not setdefault: the README has people export the demo secret, which the app rejects.
+os.environ["JWT_SECRET"] = "test-secret-32-bytes-minimum!!!!"
 # High ceiling so suite traffic never trips the shared in-process bucket.
 os.environ.setdefault("RATE_LIMIT_CAPACITY", "100000")
 os.environ.setdefault("RATE_LIMIT_REFILL_PER_SECOND", "1000")

@@ -47,11 +47,10 @@ flowchart LR
 ## 3. Postman
 
 ```bash
-export JWT_SECRET=dev-only-change-me-32bytes-min!!
-./scripts/generate_postman_collection.py
+./scripts/generate_postman_collection.py   # only after API changes
 ```
 
-Import `postman/User_Management_API*.json` after regenerating.
+Import `postman/User_Management_API*.json`, then run the three `Login (…)` requests; they fill in the tokens.
 
 ## 4. Demo
 
@@ -68,6 +67,6 @@ docker compose up -d
 ## 5. Next steps (portfolio)
 
 - [x] `/v1/ready` probes DB (+ Redis when configured)
-- [x] JWT secret length guard at startup (see `.env.example` / `ALLOW_INSECURE_DEFAULTS`)
+- [x] Startup refuses an unset, short, or published demo `JWT_SECRET` (see `.env.example` / `ALLOW_INSECURE_DEFAULTS`)
 - [x] Rate-limit keys ignore XFF unless `TRUST_X_FORWARDED_FOR=true` (proxy-only)
 - [ ] Use a unique long `JWT_SECRET` outside local demos
