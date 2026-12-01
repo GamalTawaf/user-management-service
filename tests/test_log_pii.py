@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import logging
+import time
 
 import pytest
 from app.db import engine as app_engine
@@ -279,3 +280,49 @@ def test_scrubbing_span_exporter_delegates():
     exporter.shutdown()
     assert ("flush", 1000) in captured
     assert "shutdown" in captured
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["a.", "eyJ-", "eyJa.", "a@", "a@a.", "a@1.", "a%40", "password=", "Bearer ", "é.", "password"],
+)
+@pytest.mark.parametrize("filler", ["", " "])
+def test_redaction_time_is_linear_on_hostile_input(unit: str, filler: str):
+    # Runs on the event loop for every access-log line, before auth and rate limiting.
+    hostile = (unit + filler) * (60_000 // len(unit + filler))
+    started = time.perf_counter()
+    redact_text(hostile)
+    assert time.perf_counter() - started < 0.5
+
+
+def test_redaction_time_is_linear_on_space_runs():
+    started = time.perf_counter()
+    redact_text("password=x" + " " * 60_000 + "y")
+    assert time.perf_counter() - started < 0.5
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "jane%40corp.com",
+        "jané@corp.com",
+        "a" * 70 + "@corp.com",
+        "pwd=hunter2",
+        "api_key=abc123",
+        "password='a' b",
+    ],
+)
+def test_redacts(secret: str):
+    out = redact_text(f"before {secret}")
+    assert out.startswith("before ")
+    assert out.endswith(REDACTED)
+    assert not any(part in out for part in ("jan", "aaa", "corp", "hunter2", "abc123", "'a'"))
+
+
+def test_each_field_in_a_line_is_redacted():
+    out = redact_text("password=one, access_token='two' password_hash: three")
+    assert out == (f"password={REDACTED}, access_token={REDACTED} password_hash: {REDACTED}")
+
+
+def test_field_with_no_value_is_unchanged():
+    assert redact_text("password=") == "password="

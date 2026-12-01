@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 
 from app.config import settings
@@ -26,3 +27,15 @@ def test_hash_depends_on_server_secret(monkeypatch):
     before = body_hash(body)
     monkeypatch.setattr(settings, "jwt_secret", "another-secret-of-32-characters!")
     assert body_hash(body) != before
+
+
+def test_hash_is_pinned_to_canonical_json_and_domain_prefix(monkeypatch):
+    # A change here silently turns every stored key's retry into a 409.
+    monkeypatch.setattr(settings, "jwt_secret", "k" * 32)
+    body = CreateUserIn(email="idem@example.com", display_name="I")
+    canonical = (
+        b'{"display_name":"I","email":"idem@example.com","org_id":null,'
+        b'"password":null,"role":"member","status":"invited"}'
+    )
+    expected = hmac.new(b"k" * 32, b"idempotency:" + canonical, hashlib.sha256).hexdigest()
+    assert body_hash(body) == expected

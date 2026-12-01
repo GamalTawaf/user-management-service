@@ -17,19 +17,17 @@ _DB_STATEMENT_KEYS = frozenset({"db.statement", "db.query.text"})
 # SQL single-quoted literals (including doubled '' escapes).
 _SQL_STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
 
-_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
-_BEARER = re.compile(r"(?i)\bBearer\s+\S+")
-# Email/display_name are handled via `_EMAIL` / `_SENSITIVE_KEYS` so dict reprs
-# like `{'display_name': …, 'ok': 'keep'}` are not swallowed by the field regex.
+# These run on the event loop against attacker-controlled text (access logs), so they
+# must stay linear: start only at the head of a run, and never backtrack into it (`++`).
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++(?:@|%40)[\w.-]+\.[^\W\d_]{2,}")
+_JWT = re.compile(r"(?<![\w-])eyJ[\w-]++\.[\w-]++\.[\w-]++")
+_BEARER = re.compile(r"(?i)\bBearer\s++\S+")
 _BCRYPT = re.compile(r"\$2[abxy]\$\d\d\$[./A-Za-z0-9]{53}")
-_FIELD_NAMES = "password|password_hash|jwt_secret|authorization|access_token|refresh_token"
-# Quoted value, or unquoted run until the next known field / end.
-_SENSITIVE_FIELD = re.compile(
-    rf"(?i)([\"']?(?:{_FIELD_NAMES})[\"']?\s*[:=]\s*)"
-    rf"([\"'](?:\\.|[^\"'\\])*[\"']|.+?)"
-    rf"(?=,\s*[\"']?(?:{_FIELD_NAMES})|"
-    rf"\s+[\"']?(?:{_FIELD_NAMES})[\"']?\s*[:=]|\s*$)"
+# Email/display_name are handled via `_EMAIL` / `_SENSITIVE_KEYS` so dict reprs
+# like `{'display_name': …, 'ok': 'keep'}` are not swallowed here.
+_FIELD_KEY = re.compile(
+    r"(?i)[\"']?(?:password|password_hash|pwd|jwt_secret|api_key|authorization"
+    r"|access_token|refresh_token)[\"']?\s*+[:=]\s*+"
 )
 
 
@@ -43,8 +41,22 @@ def _redact_line(text: str) -> str:
     out = _JWT.sub(REDACTED, out)
     out = _BCRYPT.sub(REDACTED, out)
     out = _BEARER.sub(f"Bearer {REDACTED}", out)
-    out = _SENSITIVE_FIELD.sub(rf"\1{REDACTED}", out)
-    return out
+    return _redact_fields(out)
+
+
+def _redact_fields(line: str) -> str:
+    """Replace each known field's value, which runs to the next known field or line end."""
+    keys = [*_FIELD_KEY.finditer(line)]
+    if not keys:
+        return line
+    ends = [*[key.start() for key in keys[1:]], len(line)]
+    parts = [line[: keys[0].start()]]
+    for key, end in zip(keys, ends, strict=True):
+        value = line[key.end() : end]
+        content = value.rstrip(", \t")
+        masked = REDACTED if content else ""
+        parts += [key.group(), masked, value[len(content) :]]
+    return "".join(parts)
 
 
 def scrub_db_statement(statement: str) -> str:
