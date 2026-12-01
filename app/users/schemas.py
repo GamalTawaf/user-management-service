@@ -6,26 +6,27 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.shared.text import Password, Text
 from app.users.limits import MAX_DISPLAY_NAME, MAX_EMAIL
 
 
 class CreateUserIn(BaseModel):
-    email: str = Field(min_length=3, max_length=MAX_EMAIL)
-    display_name: str = Field(min_length=1, max_length=MAX_DISPLAY_NAME)
+    email: Text = Field(min_length=3, max_length=MAX_EMAIL)
+    display_name: Text = Field(min_length=1, max_length=MAX_DISPLAY_NAME)
     role: Literal["admin", "member", "auditor"] = "member"
     org_id: uuid.UUID | None = None
     status: Literal["invited", "active"] = "invited"
-    password: str | None = Field(default=None, min_length=8, max_length=128)
+    password: Password | None = None
 
 
 class UpdateUserIn(BaseModel):
-    display_name: str | None = Field(default=None, min_length=1, max_length=MAX_DISPLAY_NAME)
+    display_name: Text | None = Field(default=None, min_length=1, max_length=MAX_DISPLAY_NAME)
     role: Literal["admin", "member", "auditor"] | None = None
     org_id: uuid.UUID | None = None
 
 
 class PatchMeIn(BaseModel):
-    display_name: str = Field(min_length=1, max_length=MAX_DISPLAY_NAME)
+    display_name: Text = Field(min_length=1, max_length=MAX_DISPLAY_NAME)
 
 
 class UserOut(BaseModel):
@@ -46,8 +47,8 @@ class UserStatsOut(BaseModel):
 
 
 class CreateOrgIn(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    notification_email: str = Field(min_length=3, max_length=MAX_EMAIL)
+    name: Text = Field(min_length=1, max_length=255)
+    notification_email: Text = Field(min_length=3, max_length=MAX_EMAIL)
 
 
 class OrgOut(BaseModel):

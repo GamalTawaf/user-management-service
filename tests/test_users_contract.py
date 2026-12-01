@@ -347,3 +347,13 @@ def test_mutations_use_row_lock(client: TestClient, db: Session):
 
     locked = [s for s in statements if "FOR UPDATE" in s.upper()]
     assert len(locked) >= 5, statements
+
+
+def test_taken_email_is_reported_alongside_other_errors(client: TestClient):
+    response = client.post(
+        "/v1/users",
+        headers=role_headers(client, "admin"),
+        json={"email": "member@example.com", "display_name": "   "},
+    )
+    assert_has_error_code(response, "email_taken", field="email")
+    assert_has_error_code(response, "display_name_required", field="display_name")

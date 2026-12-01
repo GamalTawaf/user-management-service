@@ -9,10 +9,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app.audit.models import AuditEvent
 from app.audit.schemas import AuditEventOut
-from app.identity.models import User, UserRole
+from app.identity.models import EMAIL_UNIQUE_CONSTRAINT, User, UserRole
 from app.orgs.models import Organization
 from app.shared.deps import AdminOrAuditor, AdminUser, CurrentUser, DbSession
-from app.shared.errors import OPENAPI_ERROR_RESPONSES, ForbiddenError, NotFoundError
+from app.shared.errors import OPENAPI_ERROR_RESPONSES, ForbiddenError, NotFoundError, raise_field
 from app.users.idempotency import (
     body_hash,
     get_record,
@@ -107,14 +107,16 @@ def create_user(
             request_hash=request_hash,
             idem_scope=scope,
         )
-    except IntegrityError:  # pragma: no cover - concurrent create race
+    except IntegrityError as exc:
         db.rollback()
-        if key is None or request_hash is None:
-            raise
-        raced = get_record(db, scope, key)
-        if raced is None:
-            raise
-        return resolve_existing(raced, request_hash)
+        if key is not None and request_hash is not None:
+            raced = get_record(db, scope, key)
+            if raced is not None:
+                return resolve_existing(raced, request_hash)
+        diag = getattr(exc.orig, "diag", None)
+        if getattr(diag, "constraint_name", None) == EMAIL_UNIQUE_CONSTRAINT:
+            raise_field("email_taken", "email", "Email is already registered")
+        raise
     return to_user_out(user)
 
 
