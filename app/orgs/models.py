@@ -9,7 +9,7 @@ from app.db import Base
 
 
 class Organization(Base):
-    """Tenant / workspace users can belong to."""
+    """Workspace users can belong to (a label, not a tenancy boundary)."""
 
     __tablename__ = "organizations"
 

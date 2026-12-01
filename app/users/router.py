@@ -88,7 +88,9 @@ def list_users(
     after: AfterId = None,
 ) -> list[UserOut]:
     stmt = select(User)
-    stmt = apply_after_id(stmt, after=after, newest_first=True)
+    if after is not None and db.get(User, after) is None:
+        raise_field("invalid_cursor", "after", "Cursor does not match a user")
+    stmt = apply_after_id(stmt, after=after)
     stmt = stmt.limit(limit)
     rows = db.scalars(stmt).all()
     return [to_user_out(r) for r in rows]

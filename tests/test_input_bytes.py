@@ -62,3 +62,12 @@ def test_other_writes_reject_nul(client: TestClient, method, path, role, body):
     url = path.format(member=client.seed["member"].uuid)
     response = client.request(method, url, headers=role_headers(client, role), json=body)
     assert response.status_code == 422
+
+
+def test_email_that_grows_when_lowercased_is_422(client: TestClient):
+    body = {"email": "İ" * 240 + "@example.com", "display_name": "X"}
+    response = client.post("/v1/users", headers=role_headers(client, "admin"), json=body)
+    assert response.status_code == 422
+    org = {"name": "Org", "notification_email": body["email"]}
+    response = client.post("/v1/orgs", headers=role_headers(client, "admin"), json=org)
+    assert response.status_code == 422

@@ -1,4 +1,4 @@
-"""Shared query/validation helpers (excluded from mutmut — equivalent mutants)."""
+"""Shared query/validation helpers."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def validate_email(value: str) -> list[FieldError]:
-    email = value.strip().lower()
+    email = value.strip()
     if not EMAIL_RE.match(email):
         return [
             FieldError(
@@ -58,29 +58,16 @@ def lock_for_admin(db: Session, admin: UserContext, user_id: uuid.UUID) -> User:
     return target
 
 
-def apply_after_id(
-    stmt: Select[tuple[User]],
-    *,
-    after: uuid.UUID | None,
-    newest_first: bool,
-) -> Select[tuple[User]]:
+def apply_after_id(stmt: Select[tuple[User]], *, after: uuid.UUID | None) -> Select[tuple[User]]:
+    """Newest first, ties broken by id, starting below the `after` row."""
     created = User.created_at
     rid = User.uuid
-    created_desc = created.desc()
-    rid_desc = rid.desc()
-    created_asc = created.asc()
-    rid_asc = rid.asc()
-    if newest_first:
-        ordered = stmt.order_by(created_desc, rid_desc)
-    else:
-        ordered = stmt.order_by(created_asc, rid_asc)
+    newest = created.desc()
+    highest = rid.desc()
+    ordered = stmt.order_by(newest, highest)
     if after is None:
         return ordered
     cursor_created = select(created).where(rid == after).scalar_subquery()
-    if newest_first:
-        older = created < cursor_created
-        tie = (created == cursor_created) & (rid < after)
-        return ordered.where(older | tie)
-    newer = created > cursor_created
-    tie = (created == cursor_created) & (rid > after)
-    return ordered.where(newer | tie)
+    older = created < cursor_created
+    tie = (created == cursor_created) & (rid < after)
+    return ordered.where(older | tie)

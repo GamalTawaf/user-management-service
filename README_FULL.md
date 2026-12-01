@@ -36,7 +36,7 @@ invited ──activate──► active ──disable──► disabled
 
 ### Audit
 
-Every create / update / activate / disable / enable / org_create writes `audit_events` in the **same transaction**.
+Every create / update / activate / disable / enable / password change / org_create writes `audit_events` in the **same transaction**. A trigger rejects UPDATE, DELETE and TRUNCATE on the table.
 
 ### Outbox
 
@@ -60,7 +60,7 @@ Token-bucket limiter runs as ASGI middleware (before auth):
 
 ### Orgs
 
-Organizations are first-class tenants (`POST/GET /v1/orgs`). Users may optionally belong to one org (`org_id`); auditors can read orgs, admins mutate.
+Organizations group users (a label, not a tenancy boundary: admins and auditors see every org) (`POST/GET /v1/orgs`). Users may optionally belong to one org (`org_id`); auditors can read orgs, admins mutate.
 
 ### Cut list
 
@@ -76,8 +76,8 @@ See [`README.md`](README.md). Compose services: `db`, `redis`, `api`, `outbox-wo
 ./scripts/gates.sh
 ```
 
-ruff · call-style · FastAPI compile · Postman fresh · pytest 100% coverage. Mutmut: `./scripts/run_mutmut.sh` (`app/users/service.py`).
+ruff · call-style · FastAPI compile · Postman fresh · pytest 100% coverage. Mutmut: `./scripts/run_mutmut.sh` (`app/users/service.py`, `app/users/helpers.py`, `app/outbox/service.py`).
 
 ## AI usage
 
-Planning/implementation assisted by Cursor agents; humans owned the domain decisions (user/org lifecycle, RBAC matrix, audit/outbox seams). Tests are outside-in HTTP.
+Planning/implementation assisted by Cursor agents; humans owned the domain decisions (user/org lifecycle, RBAC matrix, audit/outbox seams). Tests are mostly outside-in HTTP, plus unit tests and real Postgres/Redis concurrency tests.

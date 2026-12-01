@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM python:3.15.2-slim AS builder
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.11.16 /uv /usr/local/bin/uv
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 COPY pyproject.toml uv.lock README.md ./
@@ -9,6 +9,8 @@ RUN uv sync --frozen --no-dev
 
 FROM python:3.15.2-slim AS runtime
 WORKDIR /app
+# Not needed at runtime; its vendored packages only add CVE noise.
+RUN pip uninstall -y --quiet --root-user-action=ignore pip
 RUN useradd --create-home --uid 10001 appuser
 COPY --from=builder /app/.venv /app/.venv
 COPY app ./app

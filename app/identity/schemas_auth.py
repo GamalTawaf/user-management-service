@@ -1,11 +1,10 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from app.shared.text import Password, Text
-from app.users.limits import MAX_EMAIL
+from app.shared.text import Email, Password
 
 
 class LoginIn(BaseModel):
-    email: Text = Field(min_length=3, max_length=MAX_EMAIL)
+    email: Email
     password: Password
 
 

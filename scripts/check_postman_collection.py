@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run python
 """Fail if committed Postman JSON differs from a fresh generate.
 
-ISO dates in the env (date_of_service) are normalized so daily regenerate
+ISO dates are normalized so daily regenerate
 does not false-fail; everything else is a byte compare.
 
 Fix: ./scripts/generate_postman_collection.py && git add postman/User_Management_API*.json

@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from operator import attrgetter
 
 import pytest
 from app.db import Base, get_db
 from app.identity.auth import mint_token
 from app.identity.models import User, UserRole, UserStatus
+from app.identity.schemas import UserContext
 from app.main import app
+from app.shared.errors import ForbiddenError
+from app.users import service
+from app.users.helpers import lock_for_admin
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 from sqlalchemy.orm import sessionmaker
@@ -52,7 +58,17 @@ def two_admins(engine, monkeypatch):
     ("method", "suffix", "body"),
     [("POST", "/disable", None), ("PATCH", "", {"role": "member"})],
 )
-def test_admins_removing_each_other_leaves_exactly_one(two_admins, attempt, method, suffix, body):
+def test_admins_removing_each_other_leaves_exactly_one(
+    two_admins, monkeypatch, attempt, method, suffix, body
+):
+    # Both requests pass the role check before either takes a lock.
+    barrier = threading.Barrier(2)
+
+    def _lock_together(db, admin, user_id):
+        barrier.wait(timeout=10)
+        return lock_for_admin(db, admin, user_id)
+
+    monkeypatch.setattr(service, "lock_for_admin", _lock_together)
     first, second = two_admins
     with (
         TestClient(app, raise_server_exceptions=False) as client,
@@ -63,8 +79,10 @@ def test_admins_removing_each_other_leaves_exactly_one(two_admins, attempt, meth
             headers = auth(mint_token(actor))
             path = f"/v1/users/{target.uuid}{suffix}"
             futures.append(pool.submit(client.request, method, path, headers=headers, json=body))
-        codes = sorted(future.result().status_code for future in futures)
-    assert codes == [200, 403]
+        responses = [future.result() for future in futures]
+    winner, loser = sorted(responses, key=attrgetter("status_code"))
+    assert winner.status_code == 200
+    assert_detail(loser, 403, "Forbidden")
 
 
 def test_admin_cannot_change_own_role(client: TestClient):
@@ -235,7 +253,7 @@ def test_every_revocation_advances_the_version_by_one(client: TestClient, db):
     assert row["payload"] == {"user_id": str(member.uuid)}
 
 
-def test_password_change_locks_the_row(client: TestClient, db):
+def captured_sql(db, call) -> list[str]:
     statements: list[str] = []
 
     def _capture(_conn, _cursor, statement, *_rest):
@@ -244,8 +262,54 @@ def test_password_change_locks_the_row(client: TestClient, db):
     bind = db.get_bind()
     event.listen(bind, "before_cursor_execute", _capture)
     try:
-        body = {"current_password": SEED_PASSWORD, "new_password": NEW_PASSWORD}
-        client.post("/v1/me/password", headers=role_headers(client, "member"), json=body)
+        call()
     finally:
         event.remove(bind, "before_cursor_execute", _capture)
-    assert any("FOR UPDATE" in statement for statement in statements)
+    return statements
+
+
+def test_admin_lock_takes_rows_in_id_order(client: TestClient, db):
+    path = f"/v1/users/{client.seed['member'].uuid}/disable"
+
+    def _disable():
+        client.post(path, headers=role_headers(client, "admin"))
+
+    locks = [sql for sql in captured_sql(db, _disable) if "FOR UPDATE" in sql]
+    assert len(locks) == 1
+    assert "ORDER BY" in locks[0]
+
+
+def test_reads_do_not_lock(client: TestClient, db):
+    path = f"/v1/users/{client.seed['member'].uuid}"
+
+    def _read():
+        client.get(path, headers=role_headers(client, "admin"))
+
+    assert not [sql for sql in captured_sql(db, _read) if "FOR UPDATE" in sql]
+
+
+def test_reading_an_unknown_user_is_404(client: TestClient):
+    response = client.get(f"/v1/users/{uuid.uuid4()}", headers=role_headers(client, "admin"))
+    assert_detail(response, 404, "User not found")
+
+
+def test_password_change_locks_the_row(client: TestClient, db):
+    body = {"current_password": SEED_PASSWORD, "new_password": NEW_PASSWORD}
+
+    def _change():
+        client.post("/v1/me/password", headers=role_headers(client, "member"), json=body)
+
+    assert any("FOR UPDATE" in sql for sql in captured_sql(db, _change))
+
+
+def test_admin_recheck_ignores_a_stale_cached_actor(two_admins, engine):
+    actor, target = two_admins
+    ctx = UserContext(user_id=actor.uuid, role=actor.role, status=actor.status)
+    sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    with sessions() as db, sessions() as other:
+        cached = db.get(User, actor.uuid)  # this reference keeps the row in the identity map
+        other.get(User, actor.uuid).role = UserRole.member
+        other.commit()
+        assert cached.role == UserRole.admin
+        with pytest.raises(ForbiddenError):
+            lock_for_admin(db, ctx, target.uuid)
